@@ -28,6 +28,7 @@ local SPECIAL_MODES = {
     { id = "exploding_props",  name = "Exploding Props"                              },
     { id = "oops_all_zombies",  name = "Oops All Zombies"                              },
     { id = "plant_and_defuse", name = "Plant and Defuse", min_players = 5             },
+    { id = "ricochet",         name = "Ricochet Round"                               },
 }
 
 -- ─────────────────────────────────────────────
@@ -812,6 +813,13 @@ local PREP_HINTS_BY_MODE = {
         "Plant. Run. Hope they can't find it.",
         "Somewhere on this map, a countdown has begun.",
     },
+    ricochet = {
+        "The walls have been polished to a mirror finish.",
+        "Every miss is a second opinion.",
+        "Geometry class is finally paying off.",
+        "Mind the angles.",
+        "There is no such thing as a safe corner.",
+    },
 }
 
 local PREP_HINTS = {
@@ -1371,6 +1379,95 @@ hook.Add("EntityTakeDamage", "sc0b_ExplodingPropsBlast", function(ent, dmginfo)
     util.Effect("Explosion", ed)
     util.ScreenShake(pos, 8, 5, 1, 600)
     util.BlastDamage(attacker, attacker, pos, 400, 350)
+end)
+
+-- ─────────────────────────────────────────────
+-- Ricochet: every hitscan bullet bounces off walls/props
+--           up to RICOCHET_MAX_BOUNCES times
+-- ─────────────────────────────────────────────
+local RICOCHET_MAX_BOUNCES = 5
+local RICOCHET_DAMAGE_MULT = 1.0   -- damage kept on each bounce (1.0 = no falloff)
+local RICOCHET_SPREAD      = 0.03  -- random deviation added to each bounce direction
+local RICOCHET_SOUNDS = {
+    "weapons/fx/rics/ric1.wav", "weapons/fx/rics/ric2.wav", "weapons/fx/rics/ric3.wav",
+    "weapons/fx/rics/ric4.wav", "weapons/fx/rics/ric5.wav",
+}
+-- Weapons with their own built-in ricochet callback; it is dropped so bullets don't double-bounce
+local RICOCHET_REPLACE_CALLBACK = { weapon_ap_tec9 = true }
+
+-- True while we fire a bounce bullet, so EntityFireBullets doesn't wrap it again
+local ricochetFiring = false
+
+local function FireRicochet(shooter, attacker, bounce, tr, dmginfo)
+    if bounce > RICOCHET_MAX_BOUNCES then return end
+    if not tr.Hit or tr.HitSky then return end
+
+    local hit = tr.Entity
+    if IsValid(hit) and (hit:IsPlayer() or hit:IsNPC() or hit:IsRagdoll()) then return end
+
+    local dmg = dmginfo:GetDamage() * RICOCHET_DAMAGE_MULT
+    if dmg < 1 then return end
+
+    local normal = tr.HitNormal
+    local dir    = tr.Normal - 2 * tr.Normal:Dot(normal) * normal
+    dir = (dir + VectorRand() * RICOCHET_SPREAD):GetNormalized()
+    local src = tr.HitPos + normal * 2
+
+    -- Spark + ricochet whine at the bounce point
+    local ed = EffectData()
+    ed:SetOrigin(tr.HitPos)
+    ed:SetNormal(normal)
+    ed:SetMagnitude(1)
+    ed:SetScale(1)
+    ed:SetRadius(2)
+    util.Effect("Sparks", ed)
+    sound.Play(RICOCHET_SOUNDS[math.random(#RICOCHET_SOUNDS)], tr.HitPos, 70, math.random(90, 110), 0.6)
+
+    -- Deferred: FireBullets can't be nested inside a bullet callback
+    timer.Simple(0, function()
+        if not IsValid(shooter) then return end
+        if not currentMode or currentMode.id ~= "ricochet" then return end
+
+        ricochetFiring = true
+        local ok, err = pcall(shooter.FireBullets, shooter, {
+            Num        = 1,
+            Src        = src,
+            Dir        = dir,
+            Spread     = Vector(0, 0, 0),
+            Tracer     = 1,
+            TracerName = "Tracer",
+            Force      = 1,
+            Damage     = dmg,
+            Attacker   = IsValid(attacker) and attacker or shooter,
+            Callback   = function(a, t, d)
+                FireRicochet(shooter, attacker, bounce + 1, t, d)
+            end,
+        })
+        ricochetFiring = false
+        if not ok then print("[SR] Ricochet FireBullets failed: " .. tostring(err)) end
+    end)
+end
+
+hook.Add("EntityFireBullets", "sc0b_RicochetRound", function(ent, data)
+    if ricochetFiring then return end
+    if not currentMode or currentMode.id ~= "ricochet" then return end
+    if not IsValid(ent) then return end
+
+    local wep = ent:IsPlayer() and ent:GetActiveWeapon() or (ent:IsWeapon() and ent or nil)
+    local origCallback = data.Callback
+    if IsValid(wep) and RICOCHET_REPLACE_CALLBACK[wep:GetClass()] then
+        origCallback = nil
+    end
+
+    local attacker = IsValid(data.Attacker) and data.Attacker or ent
+
+    data.Callback = function(a, tr, dmginfo)
+        local ret
+        if origCallback then ret = origCallback(a, tr, dmginfo) end
+        FireRicochet(ent, attacker, 1, tr, dmginfo)
+        return ret
+    end
+    return true
 end)
 
 -- Weapon-only rounds: destroy any weapon entity that lands in the world.

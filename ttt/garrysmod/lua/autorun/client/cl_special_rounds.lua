@@ -29,7 +29,7 @@ surface.CreateFont("sc0b_SR_Label", {
 -- Mode icons (32x32 PNGs, tinted at draw time)
 -- ─────────────────────────────────────────────
 local MODE_ICONS = {}
-local ICON_IDS = { "tank", "tiny", "speed", "bhop", "superman", "screw_jump", "chaos", "knife_round", "low_grav", "double_time", "slow_mo", "exploding_props", "oops_all_zombies", "crowbar_ffa", "plant_and_defuse" }
+local ICON_IDS = { "tank", "tiny", "speed", "bhop", "superman", "screw_jump", "chaos", "knife_round", "low_grav", "double_time", "slow_mo", "exploding_props", "oops_all_zombies", "crowbar_ffa", "plant_and_defuse", "ricochet" }
 for _, id in ipairs(ICON_IDS) do
     MODE_ICONS[id] = Material("sc0b_special_rounds/" .. id .. ".png", "noclamp smooth")
 end
@@ -145,6 +145,13 @@ local MODE_INFO = {
         desc  = {
             "PLANTERS: Place your C4 in 30 seconds.",
             "DEFUSERS: Find and defuse all bombs!",
+        },
+    },
+    ricochet = {
+        color = Color(255, 170, 60),
+        desc  = {
+            "Every bullet RICOCHETS off walls up to 5 times.",
+            "Bank your shots - watch your angles.",
         },
     },
 }
